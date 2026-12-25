@@ -1,5 +1,6 @@
 import {
   sendInteractiveButtons,
+  sendInteractiveCtaUrl,
   sendInteractiveList,
   sendMediaMessage,
   sendTextMessage,
@@ -325,6 +326,18 @@ interface SendInteractiveListEngineArgs {
   footerText?: string
 }
 
+interface SendInteractiveCtaUrlEngineArgs {
+  accountId: string
+  userId: string
+  conversationId: string
+  contactId: string
+  bodyText: string
+  buttonLabel: string
+  url: string
+  headerText?: string
+  footerText?: string
+}
+
 /**
  * Send an interactive-button WhatsApp message from the Flows engine.
  *
@@ -352,9 +365,20 @@ export async function engineSendInteractiveList(
   return sendInteractiveViaMeta({ ...args, kind: 'list' })
 }
 
+/**
+ * Send a call-to-action URL message (one button that opens a link).
+ * Used by the automation engine's Send Buttons step in "Link button" mode.
+ */
+export async function engineSendInteractiveCtaUrl(
+  args: SendInteractiveCtaUrlEngineArgs,
+): Promise<{ whatsapp_message_id: string }> {
+  return sendInteractiveViaMeta({ ...args, kind: 'cta_url' })
+}
+
 type SendInput =
   | (SendInteractiveButtonsEngineArgs & { kind: 'buttons' })
   | (SendInteractiveListEngineArgs & { kind: 'list' })
+  | (SendInteractiveCtaUrlEngineArgs & { kind: 'cta_url' })
 
 async function sendInteractiveViaMeta(
   input: SendInput,
@@ -401,6 +425,19 @@ async function sendInteractiveViaMeta(
         to: phone,
         bodyText: input.bodyText,
         buttons: input.buttons,
+        headerText: input.headerText,
+        footerText: input.footerText,
+      })
+      return r.messageId
+    }
+    if (input.kind === 'cta_url') {
+      const r = await sendInteractiveCtaUrl({
+        phoneNumberId,
+        accessToken,
+        to: phone,
+        bodyText: input.bodyText,
+        buttonLabel: input.buttonLabel,
+        url: input.url,
         headerText: input.headerText,
         footerText: input.footerText,
       })
@@ -463,6 +500,15 @@ async function sendInteractiveViaMeta(
           header: input.headerText,
           footer: input.footerText,
           buttons: input.buttons,
+        }
+      : input.kind === 'cta_url'
+      ? {
+          kind: 'cta_url',
+          body: input.bodyText,
+          header: input.headerText,
+          footer: input.footerText,
+          button_label: input.buttonLabel,
+          url: input.url,
         }
       : {
           kind: 'list',

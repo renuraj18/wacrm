@@ -2484,7 +2484,12 @@
     "rowDescriptionPlaceholder": "Descrição (opcional)",
     "addRow": "Adicionar linha",
     "addSection": "Adicionar seção",
-    "defaultListButton": "Menu"
+    "defaultListButton": "Menu",
+    "linkButton": "Botão de link",
+    "linkButtonLabel": "Texto do botão",
+    "linkButtonLabelPlaceholder": "ex.: Entrar no grupo",
+    "linkUrl": "Link (URL)",
+    "linkHint": "Um botão que abre este link. Só funciona como resposta em até 24 horas após a última mensagem do cliente."
   },
   "DashboardShell": {
     "loading": "Carregando..."

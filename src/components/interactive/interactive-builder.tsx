@@ -14,6 +14,7 @@ import { INTERACTIVE_LIMITS } from "@/lib/whatsapp/meta-api";
 import {
   validateInteractivePayload,
   type InteractiveButtonsPayload,
+  type InteractiveCtaUrlPayload,
   type InteractiveListPayload,
   type InteractiveMessagePayload,
 } from "@/lib/whatsapp/interactive";
@@ -54,6 +55,15 @@ export function blankListPayload(): InteractiveListPayload {
   };
 }
 
+export function blankCtaUrlPayload(): InteractiveCtaUrlPayload {
+  return {
+    kind: "cta_url",
+    body: "",
+    button_label: "",
+    url: "https://",
+  };
+}
+
 interface InteractiveBuilderProps {
   value: InteractiveMessagePayload;
   onChange: (payload: InteractiveMessagePayload) => void;
@@ -80,12 +90,14 @@ export function InteractiveBuilder({
   const setField = (patch: Partial<InteractiveMessagePayload>) =>
     onChange({ ...value, ...patch } as InteractiveMessagePayload);
 
-  const switchKind = (kind: "buttons" | "list") => {
+  const switchKind = (kind: InteractiveMessagePayload["kind"]) => {
     if (kind === value.kind) return;
     const shared = { body: value.body, header: value.header, footer: value.footer };
     onChange(
       kind === "buttons"
         ? { ...blankButtonsPayload(), ...shared }
+        : kind === "cta_url"
+        ? { ...blankCtaUrlPayload(), ...shared }
         : { ...blankListPayload(), ...shared },
     );
   };
@@ -112,6 +124,11 @@ export function InteractiveBuilder({
               active={value.kind === "list"}
               label={t("list")}
               onClick={() => switchKind("list")}
+            />
+            <KindButton
+              active={value.kind === "cta_url"}
+              label={t("linkButton")}
+              onClick={() => switchKind("cta_url")}
             />
           </div>
 
@@ -152,10 +169,13 @@ export function InteractiveBuilder({
 
           {value.kind === "buttons" ? (
             <ButtonsEditor value={value} onChange={onChange} advanced={advanced} />
+          ) : value.kind === "cta_url" ? (
+            <LinkEditor value={value} onChange={onChange} />
           ) : (
             <ListEditor value={value} onChange={onChange} advanced={advanced} />
           )}
 
+          {value.kind !== "cta_url" && (
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <input
               type="checkbox"
@@ -165,6 +185,7 @@ export function InteractiveBuilder({
             />
             {t("showIds")}
           </label>
+          )}
 
           {!validation.ok && (
             <p className="text-xs text-red-400">{validation.error}</p>
@@ -272,6 +293,46 @@ function ButtonsEditor({
           {t("addButton")}
         </Button>
       )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------
+// Link (call-to-action URL) editor
+// ------------------------------------------------------------
+
+function LinkEditor({
+  value,
+  onChange,
+}: {
+  value: InteractiveCtaUrlPayload;
+  onChange: (p: InteractiveMessagePayload) => void;
+}) {
+  const t = useTranslations("Interactive");
+  return (
+    <div className="flex flex-col gap-2">
+      <Field
+        label={t("linkButtonLabel")}
+        counter={`${value.button_label.length}/${INTERACTIVE_LIMITS.buttonTitleMaxLength}`}
+      >
+        <Input
+          value={value.button_label}
+          maxLength={INTERACTIVE_LIMITS.buttonTitleMaxLength}
+          onChange={(e) => onChange({ ...value, button_label: e.target.value })}
+          placeholder={t("linkButtonLabelPlaceholder")}
+          className="bg-muted text-foreground"
+        />
+      </Field>
+      <Field label={t("linkUrl")}>
+        <Input
+          type="url"
+          value={value.url}
+          onChange={(e) => onChange({ ...value, url: e.target.value.trim() })}
+          placeholder="https://"
+          className="bg-muted font-mono text-xs text-foreground"
+        />
+      </Field>
+      <p className="text-[11px] text-muted-foreground">{t("linkHint")}</p>
     </div>
   );
 }

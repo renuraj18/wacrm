@@ -26,6 +26,7 @@ import {
   sendTemplateMessage,
   sendMediaMessage,
   sendInteractiveButtons,
+  sendInteractiveCtaUrl,
   sendInteractiveList,
   MetaApiError,
   type MediaKind,
@@ -499,6 +500,20 @@ export async function sendMessageToConversation(
           headerText: p.header || undefined,
           footerText: p.footer || undefined,
           buttons: p.buttons,
+          contextMessageId,
+        });
+        return result.messageId;
+      }
+      if (p.kind === 'cta_url') {
+        const result = await sendInteractiveCtaUrl({
+          phoneNumberId: config.phone_number_id,
+          accessToken,
+          to: phone,
+          bodyText: p.body,
+          buttonLabel: p.button_label,
+          url: p.url,
+          headerText: p.header || undefined,
+          footerText: p.footer || undefined,
           contextMessageId,
         });
         return result.messageId;

@@ -68,9 +68,40 @@ export interface InteractiveListPayload {
   sections: InteractiveListSection[]
 }
 
+/**
+ * A single call-to-action button that opens a URL (Meta's `cta_url`
+ * interactive type). Unlike reply buttons, a tap does not send a
+ * webhook back — it opens the link on the customer's phone. Allowed as
+ * a free-form message inside the 24h customer-service window, so it
+ * needs no template approval. Handy for links Meta won't accept on a
+ * template button (e.g. a chat.whatsapp.com group invite).
+ */
+export interface InteractiveCtaUrlPayload {
+  kind: 'cta_url'
+  body: string
+  header?: string
+  footer?: string
+  /** Visible label on the button (≤ 20 chars per Meta). */
+  button_label: string
+  /** The http(s) URL the button opens. */
+  url: string
+}
+
 export type InteractiveMessagePayload =
   | InteractiveButtonsPayload
   | InteractiveListPayload
+  | InteractiveCtaUrlPayload
+
+/** True when `url` is an absolute http(s) URL Meta will accept on a cta_url button. */
+export function isValidCtaUrl(url: unknown): url is string {
+  if (typeof url !== 'string' || url.trim() === '') return false
+  try {
+    const u = new URL(url.trim())
+    return u.protocol === 'https:' || u.protocol === 'http:'
+  } catch {
+    return false
+  }
+}
 
 export type InteractiveValidation =
   | { ok: true }
@@ -223,7 +254,23 @@ export function validateInteractivePayload(
     return ok()
   }
 
-  return fail('Interactive message must be reply buttons or a list.')
+  if (p.kind === 'cta_url') {
+    const cta = p as InteractiveCtaUrlPayload
+    if (typeof cta.button_label !== 'string' || cta.button_label.trim() === '') {
+      return fail('The link button needs a label.')
+    }
+    if (cta.button_label.length > INTERACTIVE_LIMITS.buttonTitleMaxLength) {
+      return fail(
+        `Link button label exceeds the ${INTERACTIVE_LIMITS.buttonTitleMaxLength}-character limit.`,
+      )
+    }
+    if (!isValidCtaUrl(cta.url)) {
+      return fail('The link button needs a full URL starting with https://')
+    }
+    return ok()
+  }
+
+  return fail('Interactive message must be reply buttons, a list or a link button.')
 }
 
 /**
@@ -235,5 +282,7 @@ export function interactivePayloadPreviewText(
 ): string {
   const body = payload.body?.trim()
   if (body) return body
-  return payload.kind === 'buttons' ? '[buttons]' : '[list]'
+  if (payload.kind === 'buttons') return '[buttons]'
+  if (payload.kind === 'cta_url') return '[link]'
+  return '[list]'
 }

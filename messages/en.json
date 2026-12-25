@@ -2484,7 +2484,12 @@
     "rowDescriptionPlaceholder": "Description (optional)",
     "addRow": "Add row",
     "addSection": "Add section",
-    "defaultListButton": "Menu"
+    "defaultListButton": "Menu",
+    "linkButton": "Link button",
+    "linkButtonLabel": "Button label",
+    "linkButtonLabelPlaceholder": "e.g. Join Group",
+    "linkUrl": "Link (URL)",
+    "linkHint": "One button that opens this link. Only works as a reply within 24 hours of the customer's last message."
   },
   "DashboardShell": {
     "loading": "Loading..."
