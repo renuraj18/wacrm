@@ -263,6 +263,18 @@ export async function createBroadcast(
  * here — only the terminal `status` — otherwise a manual value would
  * race and clobber the trigger-maintained counts.
  */
+/**
+ * Meta rejects a template whose body parameter is empty with
+ * "(#131008) Required parameter is missing". A {{1}} mapped to the
+ * contact's name is empty for every unnamed contact, so those sends (and
+ * every retry of them) failed. Fill blanks with a neutral greeting word.
+ */
+export const EMPTY_PARAM_FALLBACK = process.env.BROADCAST_EMPTY_PARAM_FALLBACK || 'Sir/Madam'
+export function fillEmptyParams(params: string[] | undefined): string[] | undefined {
+  if (!params) return params
+  return params.map((p) => (typeof p === 'string' && p.trim() ? p : EMPTY_PARAM_FALLBACK))
+}
+
 export async function deliverBroadcast(
   db: SupabaseClient,
   plan: BroadcastPlan
@@ -281,7 +293,7 @@ export async function deliverBroadcast(
           templateName: plan.templateName,
           language: plan.templateLanguage,
           template: plan.templateRow ?? undefined,
-          params: recipient.params,
+          params: fillEmptyParams(recipient.params),
         });
         sentMessageId = result.messageId;
         lastError = null;

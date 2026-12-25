@@ -292,8 +292,16 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
     }
 
     // Preserve input order so analytics roughly matches the CSV order.
+    // An existing contact saved without a name takes the CSV's name for
+    // this send only, so a {{1}} mapped to name isn't blank (Meta rejects
+    // blank params with #131008). The stored contact is not changed.
     return keys
-      .map((k) => byKey.get(k))
+      .map((k) => {
+        const c = byKey.get(k);
+        if (!c) return c;
+        const csvName = uniqueByKey.get(k)?.name?.trim();
+        return !c.name?.trim() && csvName ? { ...c, name: csvName } : c;
+      })
       .filter((c): c is Contact => Boolean(c));
   }
 
