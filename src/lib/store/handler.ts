@@ -65,19 +65,56 @@ const SHOP_WORDS = /\b(shop|shopping|buy|purchase|browse|saree|sarees|collection
 const NEW_WORDS = /\b(new|latest|arrival|arrivals)\b/i
 const CART_WORDS = /\b(cart|basket|checkout|check out)\b/i
 
+/** Longest typed message still read as a shopping request. */
+const MAX_STORE_WORDS = 12
+const LINK_PATTERN = /(https?:\/\/|www\.|chat\.whatsapp|wa\.me|instagram|\.com\b|\.in\b)/i
+
+/**
+ * True for typed messages the store must not answer: long greetings and
+ * promotions, usually another business's WhatsApp auto-reply ("welcome to
+ * X, follow this page link…"). Their incidental words ("page", "sarees",
+ * "soft silk") used to open collections and send "No sarees are in stock"
+ * to people who never asked to shop. A real request is short and has no link.
+ */
+export function isNotAShoppingMessage(text: string): boolean {
+  if (LINK_PATTERN.test(text)) return true
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  return words.length > MAX_STORE_WORDS
+}
+
 /** Which store reply a message needs, or null when it isn't a store message. */
 export async function routeStore(deps: StoreDeps, msg: StoreMessage): Promise<StoreReply[] | null> {
   if (msg.catalogItems?.length) return catalogCart(deps, msg)
   const action = parseStoreId(msg.buttonId)
   if (action) return dispatch(deps, msg.phone, action)
   const text = msg.text ?? ''
+  if (!text.trim() || isNotAShoppingMessage(text)) return null
   if (CART_WORDS.test(text)) return dispatch(deps, msg.phone, { kind: 'cart' })
   if (NEW_WORDS.test(text)) return dispatch(deps, msg.phone, { kind: 'newArrivals', after: null })
   const named = await collectionChoices(deps, text)
-  if (named.length === 1) return dispatch(deps, msg.phone, { kind: 'collection', collectionId: numericId(named[0].id), after: null })
-  if (named.length > 1) return sareesWithWords(deps, text)
+  // A typed request that finds nothing to show gets no store reply, so the
+  // customer isn't told "No sarees are in stock" for a guess at their words.
+  if (named.length === 1) {
+    return quietIfEmpty(await collectionCards(deps, numericId(named[0].id), null, true))
+  }
+  if (named.length > 1) return quietIfEmpty(await sareesWithWords(deps, text))
   if (SHOP_WORDS.test(text)) return dispatch(deps, msg.phone, { kind: 'menu' })
   return null
+}
+
+function quietIfEmpty(replies: StoreReply[]): StoreReply[] | null {
+  return replies.length ? replies : null
+}
+
+/**
+ * Shopify collections that are not something to shop: the theme's
+ * "Home page" (handle `frontpage`) and catch-all lists. Matching them by
+ * a word in a message only ever produced an empty "Home page" reply.
+ */
+const NON_BROWSE_HANDLES = new Set(['frontpage', 'home-page', 'homepage', 'all', 'all-products'])
+function isBrowsable(c: { title: string; handle?: string }): boolean {
+  if (c.handle && NON_BROWSE_HANDLES.has(c.handle.toLowerCase())) return false
+  return !/^home\s*page$/i.test(c.title.trim())
 }
 
 const STOP_WORDS = new Set(['sarees', 'saree', 'the', 'and', 'with', 'for', 'price', 'show', 'all'])
@@ -100,9 +137,9 @@ export async function collectionNamedIn(deps: StoreDeps, text: string): Promise<
  */
 export async function collectionChoices(deps: StoreDeps, text: string): Promise<{ id: string; title: string }[]> {
   const lower = text.toLowerCase()
-  const cols = await cached(`${deps.cacheScope}:all-collections`, COLLECTIONS_TTL_MS, () =>
-    fetchAllCollections(deps.run),
-  )
+  const cols = (
+    await cached(`${deps.cacheScope}:all-collections`, COLLECTIONS_TTL_MS, () => fetchAllCollections(deps.run))
+  ).filter(isBrowsable)
 
   let whole: { id: string; title: string } | null = null
   for (const c of cols) {
@@ -130,7 +167,7 @@ export async function collectionChoices(deps: StoreDeps, text: string): Promise<
 async function sareesWithWords(deps: StoreDeps, text: string): Promise<StoreReply[]> {
   const words = (text.toLowerCase().match(/[a-z]+/g) ?? []).filter((w) => w.length >= 4 && !STOP_WORDS.has(w))
   const page = await fetchByTitleWords(deps.run, words, null)
-  return productCards(deps, `${words.join(' ')} sarees`, page)
+  return productCards(deps, `${words.join(' ')} sarees`, page, undefined, true)
 }
 
 type Action = NonNullable<ReturnType<typeof parseStoreId>> | { kind: 'menu' }
@@ -184,7 +221,12 @@ async function menu(deps: StoreDeps): Promise<StoreReply[]> {
   }]
 }
 
-async function collectionCards(deps: StoreDeps, collectionId: string, after: string | null): Promise<StoreReply[]> {
+async function collectionCards(
+  deps: StoreDeps,
+  collectionId: string,
+  after: string | null,
+  quietWhenEmpty = false,
+): Promise<StoreReply[]> {
   // Button ids carry the numeric id; a full Shopify id is accepted too.
   const numeric = numericId(collectionId)
   if (!/^\d+$/.test(numeric)) {
@@ -193,8 +235,8 @@ async function collectionCards(deps: StoreDeps, collectionId: string, after: str
   }
   const gid = `gid://shopify/Collection/${numeric}`
   const { title, products, next } = await fetchCollectionProducts(deps.run, gid, after)
-  if (!title) return [{ kind: 'text', text: 'That collection is no longer available.', buttons: [BTN_SHOP] }]
-  return productCards(deps, title, { products, next }, numeric)
+  if (!title) return quietWhenEmpty ? [] : [{ kind: 'text', text: 'That collection is no longer available.', buttons: [BTN_SHOP] }]
+  return productCards(deps, title, { products, next }, numeric, quietWhenEmpty)
 }
 
 function productCards(
@@ -202,10 +244,15 @@ function productCards(
   heading: string,
   page: { products: StoreProduct[]; next: string | null },
   collectionId?: string,
+  /** Typed (not tapped) requests: return nothing instead of a "none in stock" note. */
+  quietWhenEmpty = false,
 ): StoreReply[] {
   const sellers = page.products.filter((p) => p.image)
   if (sellers.length < 2) {
-    if (!page.products.length) return [{ kind: 'text', text: `*${heading}*\nNo sarees are in stock right now.`, buttons: [BTN_SHOP] }]
+    if (!page.products.length) {
+      if (quietWhenEmpty) return []
+      return [{ kind: 'text', text: `*${heading}*\nNo sarees are in stock right now.`, buttons: [BTN_SHOP] }]
+    }
     return [{
       kind: 'text',
       text: `*${heading}*\n${page.products.map((p) => `• ${p.title}`).join('\n')}`,

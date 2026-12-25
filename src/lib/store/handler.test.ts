@@ -231,3 +231,58 @@ describe('opening a collection by name', () => {
   })
 })
 
+
+describe('routeStore — ignores messages that are not shopping requests', () => {
+  const withHome = fakeShopify(
+    [
+      { id: 'gid://shopify/Collection/10', title: 'Kolam Sarees', ticked: true },
+      { id: 'gid://shopify/Collection/12', title: 'Home page', ticked: false },
+    ],
+    [product('1', 'Kolam Saree', 5)],
+  )
+  const empty = fakeShopify(
+    [
+      { id: 'gid://shopify/Collection/10', title: 'Soft Silk', ticked: true },
+      { id: 'gid://shopify/Collection/11', title: 'Luxury Soft Silk', ticked: true },
+    ],
+    [],
+  )
+
+  it('never opens the "Home page" collection from a word like "page"', async () => {
+    const { d } = deps(withHome)
+    expect(await routeStore(d, { phone: PHONE, text: 'home page' })).toBeNull()
+  })
+
+  it('stays quiet for another business auto-reply with a link', async () => {
+    const { d } = deps(withHome)
+    const autoReply =
+      'Welcome murugan follow this link daily updates https://chat.whatsapp.com/abc follow this insta page link kolam sarees'
+    expect(await routeStore(d, { phone: PHONE, text: autoReply })).toBeNull()
+  })
+
+  it('stays quiet for long greetings even without a link', async () => {
+    const { d } = deps(withHome)
+    const greeting =
+      'Welcome to Gomathi Traders Elampillai, manufacturers of kolam sarees, soft silk and cotton sarees, wholesale only'
+    expect(await routeStore(d, { phone: PHONE, text: greeting })).toBeNull()
+  })
+
+  it('does not send "No sarees are in stock" for a typed search with nothing to show', async () => {
+    const { d } = deps(empty)
+    expect(await routeStore(d, { phone: PHONE, text: 'soft silk' })).toBeNull()
+    expect(await routeStore(d, { phone: PHONE, text: 'silk' })).toBeNull()
+  })
+
+  it('still answers a short real request', async () => {
+    const { d } = deps(withHome)
+    const [reply] = (await routeStore(d, { phone: PHONE, text: 'kolam saree price?' })) as StoreReply[]
+    expect(reply.text).toContain('Kolam Sarees')
+  })
+
+  it('a tapped collection button still says when it is empty', async () => {
+    const { d } = deps(empty)
+    const [reply] = (await routeStore(d, { phone: PHONE, buttonId: ids.collection('10', null) })) as StoreReply[]
+    expect(reply.kind).toBe('text')
+    expect(reply.text).toContain('No sarees are in stock')
+  })
+})
