@@ -21,7 +21,7 @@ query Abandoned($q: String!) {
       abandonedCheckoutUrl
       totalPriceSet { shopMoney { amount } }
       customAttributes { key value }
-      ${withCustomer ? 'customer { firstName defaultPhoneNumber { phoneNumber } }' : ''}
+      ${withCustomer ? 'customer { id firstName defaultPhoneNumber { phoneNumber } defaultEmailAddress { emailAddress } }' : ''}
       shippingAddress { firstName phone }
       billingAddress { firstName phone }
       lineItems(first: 20) { nodes { title variantTitle quantity } }
@@ -38,7 +38,12 @@ export interface AbandonedNode {
   abandonedCheckoutUrl: string
   totalPriceSet: { shopMoney: { amount: string } }
   customAttributes: { key: string; value: string }[]
-  customer?: { firstName: string | null; defaultPhoneNumber: { phoneNumber: string } | null } | null
+  customer?: {
+    id?: string
+    firstName: string | null
+    defaultPhoneNumber: { phoneNumber: string } | null
+    defaultEmailAddress?: { emailAddress: string | null } | null
+  } | null
   shippingAddress: { firstName: string | null; phone: string | null } | null
   billingAddress: { firstName: string | null; phone: string | null } | null
   lineItems: { nodes: { title: string; variantTitle: string | null; quantity: number }[] }
@@ -90,6 +95,79 @@ export function toRow(c: AbandonedNode, remindedAt: string | null): AbandonedRow
   }
 }
 
+const ordersSinceQuery = (withCustomer: boolean) => `
+query OrdersSince($q: String!) {
+  orders(first: 250, sortKey: CREATED_AT, reverse: true, query: $q) {
+    nodes {
+      createdAt
+      email
+      phone
+      customAttributes { key value }
+      ${withCustomer ? 'customer { id defaultPhoneNumber { phoneNumber } }' : ''}
+      shippingAddress { phone }
+      billingAddress { phone }
+    }
+  }
+}`
+
+export interface OrderContactNode {
+  createdAt: string
+  email: string | null
+  phone: string | null
+  customAttributes?: { key: string; value: string }[]
+  customer?: { id?: string; defaultPhoneNumber: { phoneNumber: string } | null } | null
+  shippingAddress: { phone: string | null } | null
+  billingAddress: { phone: string | null } | null
+}
+
+function phonesOf(values: (string | null | undefined)[]): Set<string> {
+  const out = new Set<string>()
+  for (const v of values) {
+    const p = normalizeIndianPhone(v ?? null)
+    if (p) out.add(p)
+  }
+  return out
+}
+
+function emailOf(v: string | null | undefined): string | null {
+  const e = (v ?? '').trim().toLowerCase()
+  return e.includes('@') ? e : null
+}
+
+/**
+ * True when the same customer placed an order at or after this checkout
+ * was started: through a new checkout, a WhatsApp manual order or the
+ * shop. Shopify only marks the abandoned checkout itself completed, so
+ * without this the customer stays in the list and could get a reminder
+ * for something they already bought. Matched on customer id, email or
+ * any phone number. Pure, so it can be tested.
+ */
+export function orderedSince(c: AbandonedNode, orders: OrderContactNode[]): boolean {
+  const started = Date.parse(c.createdAt)
+  const custId = c.customer?.id ?? null
+  const email = emailOf(c.customer?.defaultEmailAddress?.emailAddress)
+  const phones = phonesOf([
+    c.customAttributes.find((a) => a.key.toLowerCase() === 'whatsapp')?.value,
+    c.customer?.defaultPhoneNumber?.phoneNumber,
+    c.shippingAddress?.phone,
+    c.billingAddress?.phone,
+  ])
+  return orders.some((o) => {
+    if (Number.isFinite(started) && Date.parse(o.createdAt) < started) return false
+    if (custId && o.customer?.id === custId) return true
+    if (email && emailOf(o.email) === email) return true
+    const orderPhones = phonesOf([
+      o.phone,
+      o.customer?.defaultPhoneNumber?.phoneNumber,
+      o.shippingAddress?.phone,
+      o.billingAddress?.phone,
+      o.customAttributes?.find((a) => a.key.toLowerCase() === 'whatsapp')?.value,
+    ])
+    for (const p of orderPhones) if (phones.has(p)) return true
+    return false
+  })
+}
+
 /** Shopify refuses customer fields without read_customers; retry without them. */
 const CUSTOMER_NOT_ALLOWED = /access|scope|approved|protected customer/i
 
@@ -113,9 +191,24 @@ export async function listAbandoned(
     data = await run(abandonedQuery(false), vars)
   }
 
-  const open = data.abandonedCheckouts.nodes.filter((c) => !c.completedAt)
+  const orders = await ordersSince(run, since)
+  const open = data.abandonedCheckouts.nodes.filter((c) => !c.completedAt && !orderedSince(c, orders))
   const reminded = await remindedMap(db, accountId, open.map((c) => c.id))
   return open.map((c) => toRow(c, reminded.get(c.id) ?? null))
+}
+
+/** Orders created since `since` (YYYY-MM-DD), with the contact details used to match checkouts. */
+async function ordersSince(run: GraphqlRunner, since: string): Promise<OrderContactNode[]> {
+  const vars = { q: `created_at:>=${since}` }
+  try {
+    const data: { orders: { nodes: OrderContactNode[] } } = await run(ordersSinceQuery(true), vars)
+    return data.orders.nodes
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    if (!CUSTOMER_NOT_ALLOWED.test(msg)) throw err
+    const data: { orders: { nodes: OrderContactNode[] } } = await run(ordersSinceQuery(false), vars)
+    return data.orders.nodes
+  }
 }
 
 async function remindedMap(db: SupabaseClient, accountId: string, ids: string[]): Promise<Map<string, string>> {

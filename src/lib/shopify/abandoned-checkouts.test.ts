@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { toRow, type AbandonedNode } from './abandoned-checkouts'
+import { orderedSince, toRow, type AbandonedNode, type OrderContactNode } from './abandoned-checkouts'
 
 const checkout = (over: Partial<AbandonedNode> = {}): AbandonedNode => ({
   id: 'gid://shopify/AbandonedCheckout/1',
@@ -43,5 +43,41 @@ describe('toRow', () => {
     expect(row.items).toBe('Kolam Saree - Red × 1')
     expect(row.total).toBe('1,499')
     expect(row.remindedAt).toBe('2026-11-10T09:00:00Z')
+  })
+})
+
+
+const order = (over: Partial<OrderContactNode> = {}): OrderContactNode => ({
+  createdAt: '2026-11-09T12:00:00Z',
+  email: null,
+  phone: null,
+  customer: null,
+  shippingAddress: null,
+  billingAddress: null,
+  ...over,
+})
+
+describe('orderedSince', () => {
+  it('hides a checkout when the same phone ordered later', () => {
+    expect(orderedSince(checkout(), [order({ shippingAddress: { phone: '9632982245' } })])).toBe(true)
+  })
+
+  it('matches on customer id or email too', () => {
+    const c = checkout({
+      customer: {
+        id: 'gid://shopify/Customer/7',
+        firstName: 'Priya',
+        defaultPhoneNumber: null,
+        defaultEmailAddress: { emailAddress: 'Priya@Example.com' },
+      },
+    })
+    expect(orderedSince(c, [order({ customer: { id: 'gid://shopify/Customer/7', defaultPhoneNumber: null } })])).toBe(true)
+    expect(orderedSince(c, [order({ email: 'priya@example.com' })])).toBe(true)
+  })
+
+  it('ignores orders placed before the checkout and other customers', () => {
+    expect(orderedSince(checkout(), [order({ createdAt: '2026-11-08T10:00:00Z', phone: '+919632982245' })])).toBe(false)
+    expect(orderedSince(checkout(), [order({ phone: '+919000000099' })])).toBe(false)
+    expect(orderedSince(checkout(), [])).toBe(false)
   })
 })
