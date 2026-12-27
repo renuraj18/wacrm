@@ -352,6 +352,11 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             tagIds: payload.audience.tagIds,
             customField: payload.audience.customField,
             excludeTagIds: payload.audience.excludeTagIds,
+            // Kept so "Retry failed" sends the same header image as this
+            // send (the server otherwise falls back to the template's).
+            ...(payload.headerMediaUrl?.trim()
+              ? { headerMediaUrl: payload.headerMediaUrl.trim() }
+              : {}),
           },
           status: 'sending',
           total_recipients: contacts.length,

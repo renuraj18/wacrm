@@ -19,6 +19,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { sendTemplateMessage } from '@/lib/whatsapp/meta-api';
+import { isRateLimitFailure } from '@/lib/whatsapp/broadcast-retry-policy';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import {
   parseInternationalPhone,
@@ -71,6 +72,24 @@ export interface BroadcastPlan {
   planned: PlannedRecipient[];
   /** Phones rejected up front (invalid E.164) — counted as failed. */
   rejected: number;
+  /** Wait this long between sends (retry passes pace themselves). */
+  paceMs?: number;
+  /**
+   * Stop the pass at the first rate-limit error from Meta. Recipients not
+   * yet attempted keep their current status, so nothing is written off.
+   */
+  stopOnRateLimit?: boolean;
+  /** Header image/video/document link to send with (the original send's). */
+  headerMediaUrl?: string;
+}
+
+/** What one delivery pass did. */
+export interface DeliveryOutcome {
+  sent: number;
+  failed: number;
+  /** Recipients left untouched because the pass stopped on a rate limit. */
+  skippedAfterRateLimit: number;
+  stoppedOnRateLimit: boolean;
 }
 
 export interface CreatedBroadcastPlan extends BroadcastPlan {
@@ -278,8 +297,13 @@ export function fillEmptyParams(params: string[] | undefined): string[] | undefi
 export async function deliverBroadcast(
   db: SupabaseClient,
   plan: BroadcastPlan
-): Promise<void> {
-  for (const recipient of plan.planned) {
+): Promise<DeliveryOutcome> {
+  const outcome: DeliveryOutcome = { sent: 0, failed: 0, skippedAfterRateLimit: 0, stoppedOnRateLimit: false };
+  for (let index = 0; index < plan.planned.length; index++) {
+    const recipient = plan.planned[index];
+    if (index > 0 && plan.paceMs && plan.paceMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, plan.paceMs));
+    }
     const variants = phoneVariants(recipient.phone);
     let sentMessageId: string | null = null;
     let lastError: string | null = null;
@@ -294,6 +318,7 @@ export async function deliverBroadcast(
           language: plan.templateLanguage,
           template: plan.templateRow ?? undefined,
           params: fillEmptyParams(recipient.params),
+          ...(plan.headerMediaUrl ? { messageParams: { headerMediaUrl: plan.headerMediaUrl } } : {}),
         });
         sentMessageId = result.messageId;
         lastError = null;
@@ -307,6 +332,7 @@ export async function deliverBroadcast(
     }
 
     if (sentMessageId) {
+      outcome.sent++;
       await db
         .from('broadcast_recipients')
         .update({
@@ -317,6 +343,7 @@ export async function deliverBroadcast(
         })
         .eq('id', recipient.recipientRowId);
     } else {
+      outcome.failed++;
       await db
         .from('broadcast_recipients')
         .update({
@@ -324,10 +351,16 @@ export async function deliverBroadcast(
           error_message: lastError || 'Unknown error',
         })
         .eq('id', recipient.recipientRowId);
+      if (plan.stopOnRateLimit && isRateLimitFailure(lastError)) {
+        outcome.stoppedOnRateLimit = true;
+        outcome.skippedAfterRateLimit = plan.planned.length - index - 1;
+        break;
+      }
     }
   }
 
   await finalizeBroadcastStatus(db, plan.broadcastId);
+  return outcome;
 }
 
 /**

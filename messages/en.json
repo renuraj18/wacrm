@@ -984,7 +984,27 @@
       "toastResumeStartedCapped": "Sending {count} recipients in the background. {remaining} more will need another run.",
       "toastResumeFailed": "Could not resume: {error}",
       "unknownError": "Unknown error",
-      "unknownContact": "Unknown"
+      "unknownContact": "Unknown",
+      "toastRetrySkipped": "Skipped {maxRetries} at the retry limit, {permanent} that can't receive messages and {optedOut} opted out.",
+      "toastRetryLimitsInactive": "Per-number retry limit and cooldown are off until database migration 073 is run.",
+      "retryDialog": {
+        "title": "Retry failed messages",
+        "description": "{count} recipients failed. Choose how carefully to retry so Meta doesn't rate-limit your number.",
+        "maxRecipients": "Recipients this round",
+        "maxRecipientsHint": "The rest stay failed for a later retry.",
+        "perMinute": "Messages per minute",
+        "perMinuteHint": "Slower is safer. 20 is a good default.",
+        "maxRetries": "Max retries per number",
+        "maxRetriesHint": "Numbers retried this many times are skipped.",
+        "cooldown": "Wait between retries (min)",
+        "cooldownHint": "Blocks another retry of this broadcast too soon.",
+        "skipPermanent": "Skip numbers that can't receive",
+        "skipPermanentHint": "Not on WhatsApp, opted out of marketing, or held back by Meta. Retrying these only adds failures.",
+        "summary": "Will send to {count} recipients over about {minutes} min, and stop early if Meta reports a rate limit.",
+        "capacityNote": "At this speed one round can send at most {capacity}.",
+        "cancel": "Cancel",
+        "confirm": "Retry {count}"
+      }
     },
     "new": {
       "title": "New Broadcast",

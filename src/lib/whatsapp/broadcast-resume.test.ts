@@ -131,6 +131,8 @@ interface PlanFixture {
   recipientCount?: number;
   config?: Record<string, unknown> | null;
   templates?: Record<string, unknown>[];
+  /** Contacts tagged opted-out (retry passes skip them). */
+  optedOut?: string[];
 }
 
 interface PlanWrites {
@@ -166,10 +168,15 @@ function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
           writes.failedUpdate = row;
           return b;
         },
-        maybeSingle: async () => ({
-          data: fx.broadcast === undefined ? null : fx.broadcast,
-          error: null,
-        }),
+        maybeSingle: async () => {
+          if (table === 'tags') {
+            return { data: fx.optedOut ? { id: 'tag-opted-out' } : null, error: null };
+          }
+          return {
+            data: fx.broadcast === undefined ? null : fx.broadcast,
+            error: null,
+          };
+        },
         single: async () => ({
           data: fx.config === undefined ? null : fx.config,
           error: null,
@@ -187,6 +194,12 @@ function planDb(fx: PlanFixture, writes: PlanWrites = {}): SupabaseClient {
           }
           if (table === 'message_templates') {
             return resolve({ data: fx.templates ?? [], error: null });
+          }
+          if (table === 'contact_tags') {
+            return resolve({
+              data: (fx.optedOut ?? []).map((contact_id) => ({ contact_id })),
+              error: null,
+            });
           }
           return resolve({ data: [], error: null });
         },
@@ -513,5 +526,117 @@ describe('planBroadcastResume', () => {
       'pending',
     );
     expect(plan.templateRow?.language).toBe('en');
+  });
+});
+
+
+// ============================================================
+// Retry controls — what a "Retry failed" pass leaves out and how it paces.
+// ============================================================
+
+describe('planBroadcastResume — retry controls', () => {
+  const RETRY = {
+    maxRecipients: 2,
+    perMinute: 20,
+    maxRetries: 2,
+    cooldownMinutes: 60,
+    skipPermanent: true,
+  };
+  function failed(id: string, error: string, retryCount = 0, contactId = `c-${id}`) {
+    return {
+      id,
+      template_params: ['Ravi'],
+      error_message: error,
+      retry_count: retryCount,
+      contact_id: contactId,
+      contact: { phone: '+919000000000' },
+    };
+  }
+
+  it('skips permanent errors, opted-out contacts and numbers at the retry limit', async () => {
+    const { plan, skipped } = await planBroadcastResume(
+      planDb({
+        broadcast: BROADCAST,
+        config: CONFIG,
+        optedOut: ['c-r3'],
+        recipients: [
+          failed('r1', '[130429] Rate limit hit'),
+          failed('r2', '(#131026) Message undeliverable'),
+          failed('r3', '[130429] Rate limit hit'),
+          failed('r4', '[130429] Rate limit hit', 2),
+        ],
+      }),
+      'acct-1',
+      'bc-1',
+      'failed',
+      RETRY,
+    );
+    expect(plan.planned.map((p) => p.recipientRowId)).toEqual(['r1']);
+    expect(skipped).toEqual({ permanent: 1, maxRetries: 1, optedOut: 1 });
+  });
+
+  it('caps the pass, paces sends and stops on a rate limit', async () => {
+    const { plan, remaining } = await planBroadcastResume(
+      planDb({
+        broadcast: BROADCAST,
+        config: CONFIG,
+        recipients: ['a', 'b', 'c', 'd'].map((id) => failed(id, '[130429] Rate limit hit')),
+      }),
+      'acct-1',
+      'bc-1',
+      'failed',
+      RETRY,
+    );
+    expect(plan.planned).toHaveLength(2);
+    expect(remaining).toBe(2);
+    expect(plan.paceMs).toBe(3000);
+    expect(plan.stopOnRateLimit).toBe(true);
+  });
+
+  it('refuses a retry inside the cooldown', async () => {
+    await expect(
+      planBroadcastResume(
+        planDb({
+          broadcast: { ...BROADCAST, last_retry_at: new Date(Date.now() - 10 * 60_000).toISOString() },
+          config: CONFIG,
+          recipients: [failed('r1', '[130429] Rate limit hit')],
+        }),
+        'acct-1',
+        'bc-1',
+        'failed',
+        RETRY,
+      ),
+    ).rejects.toMatchObject({ code: 'retry_cooldown', status: 429 });
+  });
+
+  it('sends with the header image saved on the broadcast', async () => {
+    const { plan } = await planBroadcastResume(
+      planDb({
+        broadcast: { ...BROADCAST, audience_filter: { headerMediaUrl: 'https://cdn.example.com/banner.jpg' } },
+        config: CONFIG,
+        recipients: [failed('r1', '[130429] Rate limit hit')],
+      }),
+      'acct-1',
+      'bc-1',
+      'failed',
+      RETRY,
+    );
+    expect(plan.headerMediaUrl).toBe('https://cdn.example.com/banner.jpg');
+  });
+
+  it('a pending resume is not a retry: no pacing, no skipping', async () => {
+    const { plan } = await planBroadcastResume(
+      planDb({
+        broadcast: BROADCAST,
+        config: CONFIG,
+        recipients: [failed('r1', '(#131026) Message undeliverable', 5)],
+      }),
+      'acct-1',
+      'bc-1',
+      'pending',
+      RETRY,
+    );
+    expect(plan.planned).toHaveLength(1);
+    expect(plan.paceMs).toBeUndefined();
   });
 });

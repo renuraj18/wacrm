@@ -984,7 +984,27 @@
       "toastResumeStartedCapped": "Enviando a {count} destinatarios en segundo plano. Otros {remaining} necesitarán otra ejecución.",
       "toastResumeFailed": "No se pudo reanudar: {error}",
       "unknownError": "Error desconocido",
-      "unknownContact": "Desconocido"
+      "unknownContact": "Desconocido",
+      "toastRetrySkipped": "Omitidos: {maxRetries} en el límite de reintentos, {permanent} que no pueden recibir mensajes y {optedOut} dados de baja.",
+      "toastRetryLimitsInactive": "El límite de reintentos por número y la espera están desactivados hasta ejecutar la migración 073.",
+      "retryDialog": {
+        "title": "Reintentar mensajes fallidos",
+        "description": "Fallaron {count} destinatarios. Elige cómo reintentar para que Meta no limite tu número.",
+        "maxRecipients": "Destinatarios en esta ronda",
+        "maxRecipientsHint": "El resto queda como fallido para otro reintento.",
+        "perMinute": "Mensajes por minuto",
+        "perMinuteHint": "Más lento es más seguro. 20 es un buen valor.",
+        "maxRetries": "Máx. reintentos por número",
+        "maxRetriesHint": "Los números reintentados tantas veces se omiten.",
+        "cooldown": "Espera entre reintentos (min)",
+        "cooldownHint": "Impide reintentar esta difusión demasiado pronto.",
+        "skipPermanent": "Omitir números que no pueden recibir",
+        "skipPermanentHint": "Sin WhatsApp, sin marketing o retenidos por Meta. Reintentarlos solo suma fallos.",
+        "summary": "Se enviará a {count} destinatarios en unos {minutes} min, y se detendrá si Meta indica un límite.",
+        "capacityNote": "A esta velocidad una ronda puede enviar como máximo {capacity}.",
+        "cancel": "Cancelar",
+        "confirm": "Reintentar {count}"
+      }
     },
     "new": {
       "title": "Nueva difusión",

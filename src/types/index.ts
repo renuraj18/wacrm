@@ -427,6 +427,8 @@ export interface Broadcast {
   template_language: string;
   template_variables?: Record<string, unknown>;
   audience_filter?: Record<string, unknown>;
+  /** When the last "Retry failed" pass started (migration 073). */
+  last_retry_at?: string | null;
   scheduled_at?: string;
   status: BroadcastStatus;
   total_recipients: number;
@@ -460,6 +462,8 @@ export interface BroadcastRecipient {
   read_at?: string;
   replied_at?: string;
   error_message?: string;
+  /** Times this recipient has been retried (migration 073). */
+  retry_count?: number;
   /**
    * Meta's message id, persisted when the broadcast send succeeds so
    * the webhook can mirror status updates back onto the recipient row.

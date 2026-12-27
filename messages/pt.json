@@ -984,7 +984,27 @@
       "toastResumeStartedCapped": "Enviando para {count} destinatários em segundo plano. Outros {remaining} precisarão de mais uma execução.",
       "toastResumeFailed": "Não foi possível retomar: {error}",
       "unknownError": "Erro desconhecido",
-      "unknownContact": "Desconhecido"
+      "unknownContact": "Desconhecido",
+      "toastRetrySkipped": "Ignorados: {maxRetries} no limite de tentativas, {permanent} que não podem receber mensagens e {optedOut} descadastrados.",
+      "toastRetryLimitsInactive": "O limite de tentativas por número e a espera ficam desligados até rodar a migração 073.",
+      "retryDialog": {
+        "title": "Reenviar mensagens com falha",
+        "description": "{count} destinatários falharam. Escolha como reenviar para a Meta não limitar seu número.",
+        "maxRecipients": "Destinatários nesta rodada",
+        "maxRecipientsHint": "O restante continua com falha para depois.",
+        "perMinute": "Mensagens por minuto",
+        "perMinuteHint": "Mais devagar é mais seguro. 20 é um bom padrão.",
+        "maxRetries": "Máx. tentativas por número",
+        "maxRetriesHint": "Números com essas tentativas são ignorados.",
+        "cooldown": "Espera entre tentativas (min)",
+        "cooldownHint": "Impede reenviar esta transmissão cedo demais.",
+        "skipPermanent": "Ignorar números que não podem receber",
+        "skipPermanentHint": "Sem WhatsApp, sem marketing ou retidos pela Meta. Reenviar só gera mais falhas.",
+        "summary": "Vai enviar para {count} destinatários em cerca de {minutes} min, e para se a Meta indicar limite.",
+        "capacityNote": "Nessa velocidade uma rodada envia no máximo {capacity}.",
+        "cancel": "Cancelar",
+        "confirm": "Reenviar {count}"
+      }
     },
     "new": {
       "title": "Novo disparo",

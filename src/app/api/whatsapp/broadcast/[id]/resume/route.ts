@@ -32,6 +32,7 @@ import {
   type ResumeScope,
 } from '@/lib/whatsapp/broadcast-resume';
 import { supabaseAdmin } from '@/lib/flows/admin-client';
+import { normalizeRetryOptions } from '@/lib/whatsapp/broadcast-retry-policy';
 import {
   checkRateLimit,
   rateLimitResponse,
@@ -67,6 +68,9 @@ export async function POST(
     const scope: ResumeScope = RESUME_SCOPES.includes(body?.scope)
       ? body.scope
       : 'pending';
+    // Retrying failed recipients is always bounded (pace, count, per-number
+    // cap, cooldown); the UI sends the user's choices, defaults otherwise.
+    const retry = scope === 'pending' ? undefined : normalizeRetryOptions(body?.retry);
 
     // Claim BEFORE planning. Two clicks on Resume, or a click while an
     // earlier pass is still running, would otherwise both build a plan
@@ -85,11 +89,12 @@ export async function POST(
     }
     claimedId = id;
 
-    const { plan, remaining, unsendable } = await planBroadcastResume(
+    const { plan, remaining, unsendable, skipped, retryLimitsActive } = await planBroadcastResume(
       supabase,
       accountId,
       id,
-      scope
+      scope,
+      retry
     );
 
     await markBroadcastSending(supabase, id);
@@ -125,6 +130,10 @@ export async function POST(
         remaining,
         // Recipients stamped failed up front for want of a phone number.
         unsendable,
+        // Failed recipients deliberately left out of this retry.
+        skipped,
+        retry_limits_active: retryLimitsActive,
+        retry: retry ?? null,
       },
       { status: 202 }
     );

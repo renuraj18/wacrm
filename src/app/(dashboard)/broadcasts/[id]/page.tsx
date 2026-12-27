@@ -37,6 +37,8 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { RetryFailedDialog } from '@/components/broadcasts/retry-failed-dialog';
+import type { RetryOptions } from '@/lib/whatsapp/broadcast-retry-policy';
 import {
   getBroadcastStatus,
   getRecipientStatus,
@@ -167,6 +169,7 @@ export default function BroadcastDetailPage() {
   const [resumingScope, setResumingScope] = useState<
     'pending' | 'failed' | null
   >(null);
+  const [retryDialogOpen, setRetryDialogOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -244,13 +247,13 @@ export default function BroadcastDetailPage() {
    * stuck 'sending'. This is the recovery, and the same call retries
    * failed recipients.
    */
-  async function handleResume(scope: 'pending' | 'failed') {
+  async function handleResume(scope: 'pending' | 'failed', retry?: RetryOptions) {
     setResumingScope(scope);
     try {
       const res = await fetch(`/api/whatsapp/broadcast/${broadcastId}/resume`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scope }),
+        body: JSON.stringify(retry ? { scope, retry } : { scope }),
       });
       const payload = await res.json().catch(() => ({}));
 
@@ -271,6 +274,16 @@ export default function BroadcastDetailPage() {
             })
           : t('toastResumeStarted', { count: payload.resuming }),
       );
+      const skipped = payload.skipped as
+        | { permanent: number; maxRetries: number; optedOut: number }
+        | undefined;
+      if (skipped && skipped.permanent + skipped.maxRetries + skipped.optedOut > 0) {
+        toast.info(t('toastRetrySkipped', skipped));
+      }
+      if (retry && payload.retry_limits_active === false) {
+        toast.warning(t('toastRetryLimitsInactive'));
+      }
+      setRetryDialogOpen(false);
       // Delivery runs server-side after the 202, so the counts here are
       // a snapshot — reload to pick up the first of it.
       await fetchData();
@@ -449,7 +462,7 @@ export default function BroadcastDetailPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => handleResume('failed')}
+                onClick={() => setRetryDialogOpen(true)}
                 disabled={resumingScope !== null}
                 className="border-border text-muted-foreground hover:bg-muted"
               >
@@ -464,6 +477,14 @@ export default function BroadcastDetailPage() {
           </div>
         </div>
       )}
+
+      <RetryFailedDialog
+        open={retryDialogOpen}
+        onOpenChange={setRetryDialogOpen}
+        failedCount={retryableCount}
+        submitting={resumingScope === 'failed'}
+        onConfirm={(options) => handleResume('failed', options)}
+      />
 
       {/* Stats — 6 cards: Total / Sent / Delivered / Read / Replied / Failed */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
