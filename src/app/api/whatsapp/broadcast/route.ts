@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { requireRole, toErrorResponse } from '@/lib/auth/account'
 import { sendTemplateMessage } from '@/lib/whatsapp/meta-api'
 import { fillEmptyParams } from '@/lib/whatsapp/broadcast-core'
+import { recordBroadcastInInbox } from '@/lib/whatsapp/broadcast-inbox'
 import { decrypt } from '@/lib/whatsapp/encryption'
 import type { SendTimeParams } from '@/lib/whatsapp/template-send-builder'
 import { resolveTemplateRow } from '@/lib/whatsapp/template-body'
@@ -242,6 +243,14 @@ export async function POST(request: Request) {
             console.error('Could not stamp broadcast recipient as sent:', stampError)
           }
         }
+        await recordBroadcastInInbox(supabase, accountId, {
+          phone: sanitized,
+          whatsappMessageId: sentMessageId,
+          templateName: template_name,
+          templateRow: templateRow ?? null,
+          params: fillEmptyParams(recipient.params ?? []) ?? [],
+          headerMediaUrl: recipient.messageParams?.headerMediaUrl ?? null,
+        })
         results.push({
           phone: recipient.phone,
           status: 'sent',

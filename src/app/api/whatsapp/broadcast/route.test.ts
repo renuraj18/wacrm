@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // Records every broadcast_recipients update the route makes.
 const updates: { row: Record<string, unknown>; filters: [string, unknown][] }[] = []
 const sendTemplateMessage = vi.fn()
+const recordBroadcastInInbox = vi.fn()
 
 vi.mock('@/lib/auth/account', () => ({
   requireRole: async () => ({
@@ -57,6 +58,10 @@ vi.mock('@/lib/whatsapp/meta-api', () => ({
   sendTemplateMessage: (...args: unknown[]) => sendTemplateMessage(...args),
 }))
 
+vi.mock('@/lib/whatsapp/broadcast-inbox', () => ({
+  recordBroadcastInInbox: (...args: unknown[]) => recordBroadcastInInbox(...args),
+}))
+
 import { POST } from './route'
 
 function request(recipients: unknown[]) {
@@ -70,6 +75,7 @@ describe('POST /api/whatsapp/broadcast — saves the message id right away', () 
   beforeEach(() => {
     updates.length = 0
     sendTemplateMessage.mockReset()
+    recordBroadcastInInbox.mockReset()
   })
 
   it('stamps the recipient row sent with Meta’s id before responding', async () => {
@@ -84,6 +90,19 @@ describe('POST /api/whatsapp/broadcast — saves the message id right away', () 
     ])
   })
 
+  it('adds the sent message to the contact’s inbox', async () => {
+    sendTemplateMessage.mockResolvedValue({ messageId: 'wamid.ABC' })
+    await POST(request([{ phone: '+919000000001', params: [''], recipient_id: 'row-1' }]))
+    expect(recordBroadcastInInbox).toHaveBeenCalledTimes(1)
+    expect(recordBroadcastInInbox.mock.calls[0][1]).toBe('acc-1')
+    expect(recordBroadcastInInbox.mock.calls[0][2]).toMatchObject({
+      phone: '919000000001',
+      whatsappMessageId: 'wamid.ABC',
+      templateName: 't',
+      params: ['Sir/Madam'],
+    })
+  })
+
   it('leaves rows alone when no recipient id is sent (older callers)', async () => {
     sendTemplateMessage.mockResolvedValue({ messageId: 'wamid.ABC' })
     await POST(request([{ phone: '+919000000001', params: ['Ravi'] }]))
@@ -94,5 +113,6 @@ describe('POST /api/whatsapp/broadcast — saves the message id right away', () 
     sendTemplateMessage.mockRejectedValueOnce(new Error('(#131026) Message undeliverable'))
     await POST(request([{ phone: '+919000000001', params: ['Ravi'], recipient_id: 'row-1' }]))
     expect(updates).toHaveLength(0)
+    expect(recordBroadcastInInbox).not.toHaveBeenCalled()
   })
 })

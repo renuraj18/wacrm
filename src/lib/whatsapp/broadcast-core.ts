@@ -20,6 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { sendTemplateMessage } from '@/lib/whatsapp/meta-api';
 import { isRateLimitFailure } from '@/lib/whatsapp/broadcast-retry-policy';
+import { recordBroadcastInInbox } from '@/lib/whatsapp/broadcast-inbox';
 import { decrypt } from '@/lib/whatsapp/encryption';
 import {
   parseInternationalPhone,
@@ -81,6 +82,8 @@ export interface BroadcastPlan {
   stopOnRateLimit?: boolean;
   /** Header image/video/document link to send with (the original send's). */
   headerMediaUrl?: string;
+  /** Owning account; when set, each sent message is also added to the inbox. */
+  accountId?: string;
 }
 
 /** What one delivery pass did. */
@@ -266,6 +269,7 @@ export async function createBroadcast(
     planned,
     rejected,
     duplicates: resolved.length - deduped.length,
+    accountId,
   };
 }
 
@@ -333,6 +337,16 @@ export async function deliverBroadcast(
 
     if (sentMessageId) {
       outcome.sent++;
+      if (plan.accountId) {
+        await recordBroadcastInInbox(db, plan.accountId, {
+          phone: recipient.phone,
+          whatsappMessageId: sentMessageId,
+          templateName: plan.templateName,
+          templateRow: plan.templateRow ?? null,
+          params: fillEmptyParams(recipient.params) ?? [],
+          headerMediaUrl: plan.headerMediaUrl,
+        });
+      }
       await db
         .from('broadcast_recipients')
         .update({

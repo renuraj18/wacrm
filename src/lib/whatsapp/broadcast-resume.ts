@@ -386,6 +386,7 @@ export async function planBroadcastResume(
     })),
     rejected: 0,
     headerMediaUrl: headerMediaUrlOf(broadcast),
+    accountId,
     ...(isRetry && retry
       ? { paceMs: paceDelayMs(retry.perMinute), stopOnRateLimit: true }
       : {}),
