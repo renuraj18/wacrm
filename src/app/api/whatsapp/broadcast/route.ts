@@ -60,6 +60,15 @@ interface NewRecipient {
    * sendTemplateMessage for the merge rules.
    */
   messageParams?: SendTimeParams
+  /**
+   * The broadcast_recipients row this send is for. When given, the
+   * server stamps it sent with Meta's message id the moment Meta accepts
+   * the message — before Meta's "delivered" webhook can arrive. Left to
+   * the browser (after the whole batch returned), the id was often saved
+   * too late, the webhook matched nothing and the receipt was lost:
+   * recipients stuck at "Sent", or "Read" with no "Delivered".
+   */
+  recipient_id?: string
 }
 
 export async function POST(request: Request) {
@@ -215,6 +224,24 @@ export async function POST(request: Request) {
       }
 
       if (sentMessageId) {
+        if (typeof recipient.recipient_id === 'string' && recipient.recipient_id) {
+          // User-scoped client: RLS keeps this to the caller's account.
+          // Only a still-pending row is stamped, so a resend can't
+          // rewind a row that has already moved on.
+          const { error: stampError } = await supabase
+            .from('broadcast_recipients')
+            .update({
+              status: 'sent',
+              sent_at: new Date().toISOString(),
+              whatsapp_message_id: sentMessageId,
+              error_message: null,
+            })
+            .eq('id', recipient.recipient_id)
+            .eq('status', 'pending')
+          if (stampError) {
+            console.error('Could not stamp broadcast recipient as sent:', stampError)
+          }
+        }
         results.push({
           phone: recipient.phone,
           status: 'sent',

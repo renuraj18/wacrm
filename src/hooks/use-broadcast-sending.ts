@@ -489,6 +489,9 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             // pass and any later resume send identical params.
             params: Array.isArray(r.template_params) ? r.template_params : [],
             ...(messageParams ? { messageParams } : {}),
+            // Lets the server save Meta's message id right after each
+            // send, before the delivery receipt arrives.
+            recipient_id: r.id,
           }));
 
         if (apiRecipients.length === 0) continue;
@@ -553,6 +556,9 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
             }
 
             if (result.status === 'sent') {
+              // Usually already stamped by the server; this only fills in
+              // a row it couldn't, and never rewinds one a delivery or
+              // read receipt has already advanced.
               await supabase
                 .from('broadcast_recipients')
                 .update({
@@ -561,7 +567,8 @@ export function useBroadcastSending(): UseBroadcastSendingReturn {
                   whatsapp_message_id: result.whatsapp_message_id ?? null,
                   error_message: null,
                 })
-                .eq('id', recipient.id);
+                .eq('id', recipient.id)
+                .eq('status', 'pending');
             } else {
               failedCount++;
               await supabase
